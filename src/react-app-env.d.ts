@@ -1,6 +1,7 @@
 /// <reference types="react-scripts" />
 
 declare const gapi: any;
+declare const google: any;
 
 interface SheetHeader {
   title: string;

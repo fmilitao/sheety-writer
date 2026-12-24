@@ -74,9 +74,13 @@ export default function App() {
               isSignedIn={isSignedIn}
               onSignIn={signedIn => {
                 setIsSignedIn(signedIn);
-                getSpreadsheetTitle(config.value.spreadsheetId).then(title =>
-                  setSheetTitle(title),
-                );
+                if (signedIn) {
+                  getSpreadsheetTitle(config.value.spreadsheetId).then(title =>
+                    setSheetTitle(title),
+                  );
+                } else {
+                  setSheetTitle('');
+                }
               }}
               apiKey={config.value.apiKey}
               clientId={config.value.clientId}

@@ -1,4 +1,4 @@
-/* global gapi */
+/* global gapi google */
 
 // Array of API discovery doc URLs for APIs
 const discoveryDocs = [
@@ -10,46 +10,91 @@ const discoveryDocs = [
 // https://developers.google.com/sheets/api/guides/authorizing
 const scope = 'https://www.googleapis.com/auth/spreadsheets';
 
+let tokenClient: any = null;
+let gapiInited = false;
+let gisInited = false;
+let onSignInStatus: ((status: boolean) => void) | null = null;
+
 export function loadGApi(
   apiKey: string,
   clientId: string,
   setSignInStatus: (status: boolean) => void,
 ) {
-  function handleClientLoad() {
-    gapi.load('client:auth2', initClient);
-  }
+  onSignInStatus = setSignInStatus;
 
-  async function initClient() {
+  async function initGapiClient() {
     try {
       await gapi.client.init({
         apiKey,
-        clientId,
         discoveryDocs,
-        scope,
       });
-
-      // Listen for sign-in state changes.
-      gapi.auth2.getAuthInstance().isSignedIn.listen(setSignInStatus);
-
-      // Handle the initial sign-in state.
-      setSignInStatus(gapi.auth2.getAuthInstance().isSignedIn.get());
+      gapiInited = true;
     } catch (error) {
       console.log(JSON.stringify(error, null, 2));
     }
   }
 
-  const script = document.createElement('script');
-  script.src = 'https://apis.google.com/js/client.js';
-  script.onload = () => handleClientLoad();
-  document.body.appendChild(script);
+  function initTokenClient() {
+    tokenClient = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope,
+      callback: (response: any) => {
+        if (response.error !== undefined) {
+          console.log(JSON.stringify(response, null, 2));
+          if (onSignInStatus) {
+            onSignInStatus(false);
+          }
+          return;
+        }
+        gapi.client.setToken(response);
+        if (onSignInStatus) {
+          onSignInStatus(true);
+        }
+      },
+    });
+    gisInited = true;
+  }
+
+  const gapiScript = document.createElement('script');
+  gapiScript.src = 'https://apis.google.com/js/api.js';
+  gapiScript.async = true;
+  gapiScript.defer = true;
+  gapiScript.onload = () => gapi.load('client', initGapiClient);
+  document.body.appendChild(gapiScript);
+
+  const gisScript = document.createElement('script');
+  gisScript.src = 'https://accounts.google.com/gsi/client';
+  gisScript.async = true;
+  gisScript.defer = true;
+  gisScript.onload = () => initTokenClient();
+  document.body.appendChild(gisScript);
 }
 
 export function handleSignIn() {
-  gapi.auth2.getAuthInstance().signIn();
+  if (!gapiInited || !gisInited || !tokenClient) {
+    console.log('Google API client is not initialized yet.');
+    return;
+  }
+
+  if (gapi.client.getToken() === null) {
+    // Prompt the user to select a Google Account and ask for consent
+    // when establishing a new session.
+    tokenClient.requestAccessToken({ prompt: 'consent' });
+  } else {
+    // Skip display of account chooser and consent dialog for an existing session.
+    tokenClient.requestAccessToken({ prompt: '' });
+  }
 }
 
 export function handleSignOut() {
-  gapi.auth2.getAuthInstance().signOut();
+  const token = gapiInited ? gapi.client.getToken() : null;
+  if (token !== null) {
+    google.accounts.oauth2.revoke(token.access_token, () => {});
+    gapi.client.setToken(null);
+  }
+  if (onSignInStatus) {
+    onSignInStatus(false);
+  }
 }
 
 // https://developers.google.com/sheets/api/reference/rest/v4/spreadsheets.values/append
