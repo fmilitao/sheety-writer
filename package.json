@@ -34,7 +34,7 @@
     "build": "NODE_OPTIONS=--openssl-legacy-provider react-scripts build",
     "test": "echo 'No tests! :('",
     "predeploy": "yarn build",
-    "deploy": "yarn build && git worktree add -B gh-pages /tmp/sheety-pages && rm -rf /tmp/sheety-pages/* && cp -r build/* /tmp/sheety-pages/ && git -C /tmp/sheety-pages add -A && git -C /tmp/sheety-pages commit -m \"Deploy\" && git -C /tmp/sheety-pages push -f ssh-origin gh-pages && git worktree remove --force /tmp/sheety-pages"
+    "deploy": "yarn build && git worktree add -B gh-pages /tmp/sheety-pages && rm -rf /tmp/sheety-pages/* && cp -r build/* /tmp/sheety-pages/ && git -C /tmp/sheety-pages add -A && git -C /tmp/sheety-pages commit -m \"Deploy\" && git -C /tmp/sheety-pages push -f origin gh-pages && git worktree remove --force /tmp/sheety-pages"
   },
   "eslintConfig": {
     "extends": "react-app"
