@@ -10,10 +10,60 @@ const discoveryDocs = [
 // https://developers.google.com/sheets/api/guides/authorizing
 const scope = 'https://www.googleapis.com/auth/spreadsheets';
 
+// Key for persisting the short-lived token across reloads
+const TOKEN_STORAGE_KEY = 'sheety_gapi_token';
+
 let tokenClient: any = null;
 let gapiInited = false;
 let gisInited = false;
 let onSignInStatus: ((status: boolean) => void) | null = null;
+let silentAttemptInFlight = false;
+
+function saveToken(response: any) {
+  // GIS returns expires_in in seconds (usually 3599). Subtract 60s as a safety buffer.
+  const expiresAt = Date.now() + (Number(response.expires_in) - 60) * 1000;
+  localStorage.setItem(
+    TOKEN_STORAGE_KEY,
+    JSON.stringify({ token: response, expiresAt }),
+  );
+}
+
+function loadCachedToken(): any | null {
+  try {
+    const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !parsed.token || !parsed.token.access_token || Date.now() >= parsed.expiresAt) {
+      localStorage.removeItem(TOKEN_STORAGE_KEY);
+      return null;
+    }
+    return parsed.token;
+  } catch {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+    return null;
+  }
+}
+
+function clearCachedToken() {
+  localStorage.removeItem(TOKEN_STORAGE_KEY);
+}
+
+function maybeRestoreSession() {
+  if (!gapiInited || !gisInited || !tokenClient) return;
+
+  const cached = loadCachedToken();
+  if (cached) {
+    gapi.client.setToken(cached);
+    if (onSignInStatus) {
+      onSignInStatus(true);
+    }
+    return;
+  }
+
+  // Try a silent token fetch with no UI once both scripts are ready
+  silentAttemptInFlight = true;
+  tokenClient.requestAccessToken({ prompt: 'none' });
+}
 
 export function loadGApi(
   apiKey: string,
@@ -29,6 +79,7 @@ export function loadGApi(
         discoveryDocs,
       });
       gapiInited = true;
+      maybeRestoreSession();
     } catch (error) {
       console.log(JSON.stringify(error, null, 2));
     }
@@ -40,19 +91,30 @@ export function loadGApi(
       scope,
       callback: (response: any) => {
         if (response.error !== undefined) {
+          // If the silent attempt on load failed, stay signed out quietly.
+          if (silentAttemptInFlight) {
+            silentAttemptInFlight = false;
+            if (onSignInStatus) {
+              onSignInStatus(false);
+            }
+            return;
+          }
           console.log(JSON.stringify(response, null, 2));
           if (onSignInStatus) {
             onSignInStatus(false);
           }
           return;
         }
+        silentAttemptInFlight = false;
         gapi.client.setToken(response);
+        saveToken(response);
         if (onSignInStatus) {
           onSignInStatus(true);
         }
       },
     });
     gisInited = true;
+    maybeRestoreSession();
   }
 
   const gapiScript = document.createElement('script');
@@ -76,14 +138,8 @@ export function handleSignIn() {
     return;
   }
 
-  if (gapi.client.getToken() === null) {
-    // Prompt the user to select a Google Account and ask for consent
-    // when establishing a new session.
-    tokenClient.requestAccessToken({ prompt: 'consent' });
-  } else {
-    // Skip display of account chooser and consent dialog for an existing session.
-    tokenClient.requestAccessToken({ prompt: '' });
-  }
+  // Empty string asks for consent only on first authorization, not every reload.
+  tokenClient.requestAccessToken({ prompt: '' });
 }
 
 export function handleSignOut() {
@@ -92,6 +148,7 @@ export function handleSignOut() {
     google.accounts.oauth2.revoke(token.access_token, () => {});
     gapi.client.setToken(null);
   }
+  clearCachedToken();
   if (onSignInStatus) {
     onSignInStatus(false);
   }
@@ -125,3 +182,4 @@ export async function getSpreadsheetTitle(spreadsheetId: string) {
   });
   return String(response.result.properties.title);
 }
+
